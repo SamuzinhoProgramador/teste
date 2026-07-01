@@ -56,7 +56,7 @@ def verificar_portas():
             modo_atual = "ELEVADOR"
 
 # Configuração do Leitor do Controle (Linux Event)
-infile_path = "/dev/input/event3"
+infile_path = "/dev/input/event2"
 in_file = open(infile_path, "rb")
 
 FORMAT = 'llHHI'    
@@ -72,7 +72,7 @@ while True:
 
     (tv_sec, tv_usec, ev_type, code, value) = struct.unpack(FORMAT, event)
 
-    # Deteção dinâmica de troca de cabos/motores
+    # Detecção dinâmica de troca de cabos/motores
     tempo_agora = time.time()
     if tempo_agora - ultimo_check_porta > INTERVALO_CHECK:
         verificar_portas()
@@ -93,18 +93,34 @@ while True:
             elif value == 0:   steering = 0
 
         elif code == 1:    # D-PAD: Controle Auxiliar (Eixo Vertical)
-            if value == 0:      # D-Pad para Cima
+            if value == 0:      # D-Pad para Cima (Pressionado)
                 aux_speed = 100
-            elif value == 255:  # D-Pad para Baixo
+                # GATILHO ÚNICO DA GARRA (Abre/Fecha em segundo plano)
+                if modo_atual == "GARRA" and motor_b and motor_c:
+                    try:
+                        motor_b.run_angle(500, 90, wait=False)
+                        motor_c.run_angle(500, 90, wait=False)
+                    except Exception:
+                        pass
+
+            elif value == 255:  # D-Pad para Baixo (Pressionado)
                 aux_speed = -100
+                # GATILHO ÚNICO DA GARRA (Sentido Inverso em segundo plano)
+                if modo_atual == "GARRA" and motor_b and motor_c:
+                    try:
+                        motor_b.run_angle(500, -90, wait=False)
+                        motor_c.run_angle(500, -90, wait=False)
+                    except Exception:
+                        pass
+
             elif value == 128:  # Soltou o D-Pad
                 aux_speed = 0
 
-    # Movimentação do Chassi (CORRIGIDO: Removido o '0' antes do dc)
+    # Movimentação em tempo real do Chassi
     left_motor.dc(forward + steering)
     right_motor.dc(forward - steering)
 
-    # Controle dos Acessórios (Elevador ou Garra)
+    # Controle Contínuo (Apenas para o Elevador)
     try:
         if modo_atual == "ELEVADOR" and motor_c:
             forca_elevador = LIFT_POWER if aux_speed > 0 else -LIFT_POWER
@@ -121,18 +137,8 @@ while True:
                 motor_c.dc(forca_elevador)
             else:
                 motor_c.stop()
-
-        elif modo_atual == "GARRA" and motor_b and motor_c:
-            # CORRIGIDO: Agora usa a velocidade do D-PAD de forma fluida (sem travar o loop)
-            if aux_speed != 0:
-                motor_c.dc(aux_speed)
-                motor_b.dc(aux_speed)
-            else:
-                motor_c.stop()
-                motor_b.stop()
                 
     except Exception:
-        # Previne crash se o cabo for desconectado no meio da ação
         pass
 
 in_file.close()
